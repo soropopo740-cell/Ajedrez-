@@ -427,7 +427,7 @@ function tono(f,t=0){
   g.gain.setValueAtTime(.15,n);g.gain.exponentialRampToValueAtTime(.001,n+.2);
   o.connect(g).connect(audio.destination);o.start(n);o.stop(n+.2)}catch(e){}
 }
-let online=false,conn=null,mio='w';
+let online=false,conn=null,peer=null,salaActual=null,mio='w';
 const turnoIA=()=>!online&&document.getElementById('ia').value!==''&&S.t==='b';
 function juega(m){
   const antes=JSON.parse(JSON.stringify(S)),come=S.b[m.r][m.c]||m.f==='ep';
@@ -517,24 +517,48 @@ $('r').onclick=()=>{
   if(!online)return reinicia();
   if(conn&&conn.open){conn.send({nuevo:1});reinicia()}
 };
+function limpiaRed(){
+  try{if(conn)conn.close()}catch(e){}
+  try{if(peer)peer.destroy()}catch(e){}
+  conn=null;peer=null;
+}
 function enlaza(c){
+  if(conn&&conn!==c){try{conn.close()}catch(e){}}
   conn=c;
-  c.on('open',()=>{reinicia();yaw=mio==='w'?0:Math.PI;dirty=true;aviso('¡Conectados! Tú llevas la flota '+(mio==='w'?'solar (empiezas).':'de obsidiana.'))});
+  c.on('open',()=>{
+    yaw=mio==='w'?0:Math.PI;dirty=true;
+    aviso('¡Conectados! Tú llevas la flota '+(mio==='w'?'solar (empiezas).':'de obsidiana.'));
+    if(H.length||S.t!=='w')c.send({sync:{S,H,ult}});
+  });
   c.on('data',d=>{
     if(d.nuevo)return reinicia();
+    if(d.sync){
+      S=d.sync.S;H=d.sync.H||[];ult=d.sync.ult||null;sel=null;draw();
+      return;
+    }
     if(S.t===mio||!S.b[d.fr]||!S.b[d.fr][d.fc]||S.b[d.fr][d.fc][0]!==S.t)return;
     const m=legal(d.fr,d.fc).find(x=>x.r===d.r&&x.c===d.c);
     if(!m||!['q','r','b','n'].includes(d.p))return;
     const antes=$('p').value;$('p').value=d.p;sel=null;juega(m);$('p').value=antes;
   });
-  c.on('close',()=>aviso('Tu rival se desconectó. Recarga la página para crear otra sala.'));
+  c.on('close',()=>{
+    aviso('Se perdió la conexión. ');
+    const btn=document.createElement('button');btn.textContent='Reconectar';
+    btn.onclick=()=>conecta(salaActual,mio);
+    $('sala').append(btn);
+  });
 }
-function conecta(codigo){
+function conecta(codigo,forzarRol=null){
   if(typeof Peer==='undefined')return aviso('No cargó el modo online. Revisa tu internet y recarga.');
-  online=true;mio=codigo?'b':'w';$('ia').disabled=$('u').disabled=$('on').disabled=true;
-  reinicia();aviso('Conectando…');
-  const id=codigo||Math.random().toString(36).slice(2,8);
-  const peer=codigo?new Peer():new Peer('chorcha-ajedrez-'+id);
+  limpiaRed();
+  online=true;
+  const id=codigo||salaActual||Math.random().toString(36).slice(2,8);
+  salaActual=id;
+  mio=forzarRol||(codigo?'b':'w');
+  $('ia').disabled=$('u').disabled=$('on').disabled=true;
+  aviso('Conectando a la sala '+id+'…');
+  const sesion=Math.random().toString(36).slice(2,5);
+  peer=codigo?new Peer('chorcha-inv-'+id+'-'+sesion):new Peer('chorcha-ajedrez-'+id);
   peer.on('open',()=>{
     if(codigo)return enlaza(peer.connect('chorcha-ajedrez-'+id,{reliable:true}));
     const url=location.origin+location.pathname+'?sala='+id;
@@ -543,18 +567,23 @@ function conecta(codigo){
     b.onclick=()=>navigator.clipboard.writeText(url).then(()=>b.textContent='¡Copiado!',()=>b.textContent='Mantén presionado el enlace');
     $('sala').append(document.createElement('br'),b);
   });
-  peer.on('connection',c=>{if(conn&&conn.open)return c.close();enlaza(c)});
+  peer.on('connection',c=>{enlaza(c)});
+  addEventListener('pagehide',limpiaRed,{once:true});
   let intentos=0;
-  const revive=()=>{if(peer.disconnected&&!peer.destroyed)peer.reconnect()};
-  peer.on('disconnected',()=>setTimeout(revive,1500));
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)revive()});
   peer.on('error',e=>{
     if(codigo&&e.type==='peer-unavailable'&&intentos<20){
       aviso('Buscando la sala… pide a tu amigo que tenga abierto el juego ('+(++intentos)+'/20)');
-      return setTimeout(()=>enlaza(peer.connect('chorcha-ajedrez-'+id,{reliable:true})),3000);
+      return setTimeout(()=>conecta(id,'b'),3000);
+    }
+    if(e.type==='unavailable-id'&&!codigo){
+      aviso('Ese ID sigue ocupado unos segundos. Reintenta en un momento.');
+      return;
     }
     if(e.type==='network'&&!codigo)return;
-    aviso('No se pudo conectar ('+e.type+'). Recarga y crea otra sala.');
+    aviso('No se pudo conectar ('+e.type+'). ');
+    const btn=document.createElement('button');btn.textContent='Reintentar';
+    btn.onclick=()=>conecta(codigo,mio);
+    $('sala').append(btn);
   });
 }
 $('on').onclick=()=>conecta();
