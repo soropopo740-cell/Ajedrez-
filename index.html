@@ -72,6 +72,48 @@ select option{color:#000;background:#fff}
 .rep-ctrls button.on{border-color:#ffd9a0;color:#ffd9a0;box-shadow:0 0 10px #ffd9a055}
 #rep-info{font-size:.68rem;color:#ffd9a0;line-height:1.4}
 #rep-summary{font-size:.66rem;color:#bceaff;font-family:system-ui,sans-serif;line-height:1.4}
+
+#mate-overlay{
+  position:fixed;inset:0;z-index:999;
+  display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  padding:24px;text-align:center;
+  background:radial-gradient(circle at 50% 35%,#ff9e2c33,#090418e8 65%,#03020ae8);
+  backdrop-filter:blur(6px);
+  opacity:0;transition:opacity .45s ease;
+}
+#mate-overlay.show{display:flex;opacity:1}
+#mate-overlay.flash::before{
+  content:"";position:fixed;inset:0;pointer-events:none;
+  background:radial-gradient(circle,#fff6d6,#5ee7ff88 45%,transparent 75%);
+  animation:mateFlash .85s ease-out forwards;
+}
+@keyframes mateFlash{0%{opacity:1}100%{opacity:0}}
+.mate-card{
+  width:min(92vw,520px);
+  border:2px solid #ffd9a0;
+  border-radius:20px;
+  padding:22px 18px;
+  background:linear-gradient(155deg,#21113df2,#092438f2);
+  box-shadow:0 0 42px #ffa53d66,0 0 80px #5ee7ff33,inset 0 0 24px #ffd9a022;
+  transform:scale(.82) translateY(18px);
+  transition:transform .48s cubic-bezier(.18,.89,.32,1.28);
+}
+#mate-overlay.show .mate-card{transform:scale(1) translateY(0)}
+.mate-tag{font-size:.66rem;letter-spacing:3px;color:#5ee7ff;text-transform:uppercase;margin-bottom:6px}
+.mate-title{font-size:1.55rem;font-weight:800;color:#ffd9a0;text-shadow:0 0 22px #ffa53d;margin:0 0 8px}
+.mate-lore{font-family:system-ui,sans-serif;font-size:.9rem;line-height:1.5;color:#e8f4ff;margin:0 0 14px}
+.mate-badge{display:inline-block;font-size:.68rem;padding:5px 12px;border-radius:999px;border:1px solid #ffa53d88;background:#ffffff12;color:#ffc84a;margin-bottom:14px}
+.mate-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.mate-actions button{font:inherit;font-size:.72rem;padding:10px 16px;border-radius:999px;cursor:pointer;border:1px solid #5ee7ff;background:#102b44;color:#e8f4ff}
+.mate-actions button.prim{border-color:#ffd9a0;background:linear-gradient(90deg,#d97706,#f59e0b);color:#090514;font-weight:800}
+body.mate-shake{animation:mateShake .52s ease-in-out}
+@keyframes mateShake{
+  0%,100%{transform:translate(0,0)}
+  20%{transform:translate(-7px,5px)}
+  40%{transform:translate(7px,-6px)}
+  60%{transform:translate(-5px,-4px)}
+  80%{transform:translate(5px,4px)}
+}
 </style>
 </head>
 <body>
@@ -187,40 +229,87 @@ const REACCIONES={
 };
 
 let vozActiva=true;
-function decirChorcha(texto,extraLore=false){
+let vocesCache=[];
+function refrescarVoces(){
+  if(!('speechSynthesis' in window))return;
+  vocesCache=speechSynthesis.getVoices()||[];
+}
+if('speechSynthesis' in window){
+  refrescarVoces();
+  speechSynthesis.onvoiceschanged=refrescarVoces;
+}
+function elegirMejorVoz(){
+  if(!vocesCache.length)refrescarVoces();
+  if(!vocesCache.length)return null;
+  const prefs=[
+    /es-HN|es-MX|es-US|es-419/i,
+    /natural|neural|online|google|microsoft|paulina|dalia|camila|salome|jorge|alonso|penelope|lucia|elvira/i,
+    /^es/i
+  ];
+  for(const rx of prefs){
+    const hit=vocesCache.find(v=>rx.test(v.lang)&&/natural|neural|online|google|microsoft/i.test(v.name))
+      ||vocesCache.find(v=>rx.test(v.lang));
+    if(hit)return hit;
+  }
+  return vocesCache[0];
+}
+function limpiarParaVoz(t){
+  return String(t||'')
+    .replace(/→/g,' a ')
+    .replace(/…/g,'. ')
+    .replace(/[*#_`~]/g,'')
+    .replace(/\s+/g,' ')
+    .trim();
+}
+function configurarLocucion(texto,categoria='buena'){
+  const u=new SpeechSynthesisUtterance(limpiarParaVoz(texto));
+  const voz=elegirMejorVoz();
+  if(voz){u.voice=voz;u.lang=voz.lang}
+  else{u.lang='es-MX'}
+  const perfil={
+    mejor:{rate:1.05,pitch:1.12,volume:1},
+    excelente:{rate:1.03,pitch:1.08,volume:1},
+    buena:{rate:1.0,pitch:1.04,volume:0.98},
+    imprecision:{rate:0.98,pitch:1.02,volume:0.98},
+    error:{rate:1.06,pitch:1.1,volume:1},
+    grave:{rate:1.1,pitch:1.14,volume:1}
+  }[categoria]||{rate:1.02,pitch:1.06,volume:1};
+  u.rate=perfil.rate;
+  u.pitch=perfil.pitch;
+  u.volume=perfil.volume;
+  return u;
+}
+function hablarChorcha(texto,categoria='buena'){
   const av=document.getElementById('chorcha-avatar');
+  if(!vozActiva||!('speechSynthesis' in window))return;
+  try{
+    speechSynthesis.cancel();
+    const u=configurarLocucion(texto,categoria);
+    u.onstart=()=>av.classList.add('hablando');
+    u.onend=()=>av.classList.remove('hablando');
+    u.onerror=()=>av.classList.remove('hablando');
+    setTimeout(()=>speechSynthesis.speak(u),45);
+  }catch(e){}
+}
+function decirChorcha(texto,extraLore=false){
   const chEl=document.getElementById('chiste');
   let chisteTxt='';
   if(extraLore){
     chisteTxt=CHISTES_LORE[Math.floor(Math.random()*CHISTES_LORE.length)];
     chEl.textContent='“'+chisteTxt+'”';
   }
-  if(!vozActiva||!('speechSynthesis' in window))return;
-  try{
-    speechSynthesis.cancel();
-    const msg=new SpeechSynthesisUtterance(extraLore?`${texto}. ${chisteTxt}`:texto);
-    msg.lang='es-HN';
-    msg.rate=1.08;
-    msg.pitch=1.22; // Tono agudo tipo chorcha
-    msg.onstart=()=>av.classList.add('hablando');
-    msg.onend=()=>av.classList.remove('hablando');
-    msg.onerror=()=>av.classList.remove('hablando');
-    speechSynthesis.speak(msg);
-  }catch(e){}
+  const cat=/error grave|1 de 10/i.test(texto)?'grave'
+    :/error|3 de 10/i.test(texto)?'error'
+    :/imprecisi/i.test(texto)?'imprecision'
+    :/10 de 10/i.test(texto)?'mejor'
+    :/9 de 10/i.test(texto)?'excelente':'buena';
+  hablarChorcha(extraLore?`${texto}. ${chisteTxt}`:texto,cat);
 }
 
 document.getElementById('chorcha-avatar').onclick=()=>{
   const c=CHISTES_LORE[Math.floor(Math.random()*CHISTES_LORE.length)];
   document.getElementById('chiste').textContent='“'+c+'”';
-  if(vozActiva&&'speechSynthesis' in window){
-    speechSynthesis.cancel();
-    const u=new SpeechSynthesisUtterance(c);
-    u.lang='es-HN';u.rate=1.08;u.pitch=1.22;
-    const av=document.getElementById('chorcha-avatar');
-    u.onstart=()=>av.classList.add('hablando');
-    u.onend=()=>av.classList.remove('hablando');
-    speechSynthesis.speak(u);
-  }
+  hablarChorcha(c,'error');
 };
 document.getElementById('btn-voz').onclick=e=>{
   vozActiva=!vozActiva;
@@ -313,7 +402,34 @@ for(const z of [-4.4,4.4]){const a=new THREE.Mesh(new THREE.BoxGeometry(8.85,.05
 function mesh(geo,m,parent,x=0,y=0,z=0){const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;parent.add(o);return o}
 mesh(new THREE.BoxGeometry(8.7,.3,8.7),gold,scene,0,-.27);
 const tiles=[];
-for(let r=0;r<8;r++)for(let c=0;c<8;c++){const o=mesh(new THREE.BoxGeometry(1,.2,1),L,scene,c-3.5,-.1,r-3.5);o.userData={r,c};tiles.push(o)}
+const coordSprites=[];
+function crearEtiquetaCasilla(texto,esClaro){
+  const cv=document.createElement('canvas');cv.width=128;cv.height=128;
+  const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,128,128);
+  ctx.font='800 34px Orbitron,system-ui,sans-serif';
+  ctx.textAlign='left';ctx.textBaseline='top';
+  ctx.fillStyle=esClaro?'rgba(15,23,66,0.78)':'rgba(218,242,255,0.82)';
+  ctx.fillText(texto,10,8);
+  const tx=new THREE.CanvasTexture(cv);
+  tx.needsUpdate=true;
+  const sm=new THREE.SpriteMaterial({map:tx,transparent:true,depthTest:false});
+  const sp=new THREE.Sprite(sm);
+  sp.scale.set(0.36,0.36,1);
+  return sp;
+}
+for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+  const o=mesh(new THREE.BoxGeometry(1,.2,1),L,scene,c-3.5,-.1,r-3.5);
+  o.userData={r,c};tiles.push(o);
+  const esClaro=(r+c)%2===0;
+  const lbl=(c===0?(8-r):'')+(r===7?'abcdefgh'[c]:'');
+  if(lbl){
+    const sp=crearEtiquetaCasilla(lbl,esClaro);
+    sp.position.set(c-3.5-0.28,0.03,r-3.5-0.28);
+    scene.add(sp);
+    coordSprites.push(sp);
+  }
+}
 const lathe=(pts,m,g)=>mesh(new THREE.LatheGeometry(pts.flatMap(p=>[new THREE.Vector2(...p),new THREE.Vector2(...p)]),24),m,g);
 const ring=(g,rad,y,m)=>{mesh(new THREE.TorusGeometry(rad,.022,6,24),m,g,0,y).rotation.x=Math.PI/2};
 const moldes={};
@@ -359,6 +475,7 @@ function draw(){
   for(const c of ['w','b'])document.getElementById('j'+c).classList.toggle('on',S.t===c);
   const who=S.t==='w'?'blancas':'negras',other=S.t==='w'?'negras':'blancas';
   document.getElementById('e').textContent=!any?(check?'Jaque mate, ganan las '+other:'Tablas por ahogado'):'Juegan las '+who+(check?' (jaque)':'');
+  if(!any&&check&&typeof dispararMateEpico==='function')dispararMateEpico(other);
 }
 function anima(m){
   const slide=(fr,fc,r,c)=>{const p=at[r*8+c];if(p)anims.push({p,a:[fc-3.5,fr-3.5],b:[c-3.5,r-3.5],t:performance.now()})};
@@ -677,16 +794,38 @@ start();
 const invitado=new URLSearchParams(location.search).get('sala');
 if(invitado)conecta(invitado);
 
-/* === SISTEMA DE REPETICIÓN Y AUDITORÍA DE LA CHORCHA === */
-const STORAGE_KEY='chorcha_ajedrez_partidas_v1';
-let partidaActual={id:Date.now(),fecha:new Date().toLocaleString(),pasos:[],resultado:'En curso'};
+/* === SISTEMA DE REPETICIÓN Y AUDITORÍA DE LA CHORCHA (v7) === */
+const STORAGE_KEY='chorcha_ajedrez_partidas_v2';
+window.__chorchaPartidasMem=window.__chorchaPartidasMem||[];
+let partidaActual={
+  id:Date.now()+'-'+Math.random().toString(36).slice(2,6),
+  fecha:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),
+  pasos:[],
+  resultado:'En curso'
+};
 let repMode=false,repPartidas=[],repIdx=-1,repTimer=null,repSnapshotS=null,repSnapshotH=null,repSnapshotUlt=null;
 
 function cargarPartidas(){
-  try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}catch(e){return[]}
+  let arr=[];
+  try{
+    const raw=localStorage.getItem(STORAGE_KEY);
+    if(raw){const parsed=JSON.parse(raw);if(Array.isArray(parsed))arr=parsed;}
+  }catch(e){}
+  if(!arr.length&&window.__chorchaPartidasMem.length){
+    arr=window.__chorchaPartidasMem.slice();
+  }
+  return arr;
 }
 function guardarPartidas(arr){
-  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(arr.slice(0,20)))}catch(e){}
+  const limpia=arr.slice(0,25);
+  window.__chorchaPartidasMem=limpia.slice();
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(limpia));}
+  catch(e){
+    try{
+      const compacta=limpia.map(p=>({...p,pasos:p.pasos.slice(-80)}));
+      localStorage.setItem(STORAGE_KEY,JSON.stringify(compacta));
+    }catch(_e){}
+  }
 }
 function registrarPasoRep(antes,m,come,jaque){
   if(repMode)return;
@@ -699,10 +838,8 @@ function registrarPasoRep(antes,m,come,jaque){
 }
 function persistirPartidaActual(){
   if(!partidaActual.pasos.length)return;
-  const all=cargarPartidas();
-  const ix=all.findIndex(x=>x.id===partidaActual.id);
-  if(ix>=0)all[ix]=partidaActual;
-  else all.unshift(partidaActual);
+  const all=cargarPartidas().filter(x=>x&&x.id!==partidaActual.id);
+  all.unshift(JSON.parse(JSON.stringify(partidaActual)));
   guardarPartidas(all);
 }
 function cerrarPartidaActual(res){
@@ -711,7 +848,6 @@ function cerrarPartidaActual(res){
   persistirPartidaActual();
 }
 
-// Enganchar registro en move/juega sin romper la lógica existente
 const _moveOrig=move;
 move=function(m){
   const antes=JSON.parse(JSON.stringify(S));
@@ -720,16 +856,21 @@ move=function(m){
   const jaque=inCheck(S.b,S.t);
   registrarPasoRep(antes,m,come,jaque);
 };
+if(typeof limpiarMateEpico==='function')limpiarMateEpico();
 const _startOrig=start;
 start=function(){
   if(partidaActual&&partidaActual.pasos.length&&partidaActual.resultado==='En curso'){
     cerrarPartidaActual('Reiniciada');
   }
-  partidaActual={id:Date.now(),fecha:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),pasos:[],resultado:'En curso'};
+  partidaActual={
+    id:Date.now()+'-'+Math.random().toString(36).slice(2,6),
+    fecha:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),
+    pasos:[],
+    resultado:'En curso'
+  };
   _startOrig();
 };
 
-// Guardar calificación en el último paso registrado para la repetición
 const _analizaOrig=analiza;
 analiza=async function(antes,m){
   const t=turno,lista=(await calc(antes,2)).sort((a,b)=>b.v-a.v);
@@ -761,9 +902,12 @@ function detenerAutoRep(){
 }
 function poblarSelectorRep(){
   const selEl=$('rep-list');
-  repPartidas=cargarPartidas();
-  if(partidaActual.pasos.length&&!repPartidas.some(p=>p.id===partidaActual.id)){
-    repPartidas=[partidaActual,...repPartidas];
+  const guardadas=cargarPartidas().filter(p=>p&&Array.isArray(p.pasos)&&p.pasos.length);
+  repPartidas=guardadas;
+  if(partidaActual.pasos.length){
+    const idxActual=repPartidas.findIndex(p=>p.id===partidaActual.id);
+    if(idxActual>=0)repPartidas[idxActual]=JSON.parse(JSON.stringify(partidaActual));
+    else repPartidas=[JSON.parse(JSON.stringify(partidaActual)),...repPartidas];
   }
   selEl.innerHTML='';
   if(!repPartidas.length){
@@ -773,10 +917,10 @@ function poblarSelectorRep(){
   repPartidas.forEach((p,i)=>{
     const op=document.createElement('option');
     op.value=i;
-    op.textContent=`#${i+1} (${p.fecha}) · ${p.pasos.length} jug.`;
+    op.textContent=`#${i+1} (${p.fecha}) · ${p.pasos.length} jug. · ${p.resultado||'En curso'}`;
     selEl.append(op);
   });
-  selEl.value=0;
+  selEl.value='0';
 }
 function calcularResumenPartida(p){
   if(!p||!p.pasos.length)return 'No hay jugadas registradas.';
@@ -878,6 +1022,95 @@ $('rep-exit').onclick=()=>{
     S=repSnapshotS;H=repSnapshotH||[];ult=repSnapshotUlt||null;sel=null;draw();
   }
 };
+
+/* === SECUENCIA ÉPICA DE JAQUE MATE === */
+let mateDisparadoClave=null,mateAnillo=null,mateRaf=null;
+function acordesVictoria(){
+  if(mudo)return;
+  try{
+    audio=audio||new AudioContext();audio.resume();
+    const notas=[261.63,329.63,392.0,523.25,659.25,783.99];
+    notas.forEach((f,i)=>{
+      const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+i*0.09;
+      o.type=i<2?'sawtooth':'triangle';
+      o.frequency.setValueAtTime(f,t);
+      g.gain.setValueAtTime(0.001,t);
+      g.gain.exponentialRampToValueAtTime(0.14,t+0.03);
+      g.gain.exponentialRampToValueAtTime(0.0008,t+0.65);
+      o.connect(g).connect(audio.destination);
+      o.start(t);o.stop(t+0.7);
+    });
+  }catch(e){}
+}
+function limpiarMateEpico(){
+  mateDisparadoClave=null;
+  const ov=document.getElementById('mate-overlay');
+  if(ov)ov.classList.remove('show','flash');
+  if(mateAnillo){scene.remove(mateAnillo);mateAnillo.geometry.dispose();mateAnillo=null}
+  cancelAnimationFrame(mateRaf);
+}
+function dispararMateEpico(ganador){
+  if(typeof repMode!=='undefined'&&repMode)return;
+  const clave=(H?H.length:0)+'-'+ganador+'-'+S.b.flat().join('');
+  if(mateDisparadoClave===clave)return;
+  mateDisparadoClave=clave;
+
+  const esSolar=ganador==='blancas';
+  const bandoTxt=esSolar?'FLOTA SOLAR':'FLOTA DE OBSIDIANA';
+  const loreVictoria=[
+    "Cheje bajó del techo con un mango mordido, los Chejitos tiraron cohetes y hasta Motor guardó la faja por respeto.",
+    "El Oso Pardo apagó la KMF 200, escupió un gargajo de gala y le pidió a Idalia tregua por el colchón.",
+    "Carla y Rosmery soltaron la hamaca para armar chisme en vivo; hasta Quinta bajó el vidrio de la Tacoma a aplaudir.",
+    "Nando dejó de pegarle al aire y Burro se puso camisa por cinco segundos solo para celebrar el remate."
+  ];
+  const loreDerrota=[
+    "Tun Tun ya anda repartiendo humor negro en la esquina y Bache te regaló un trapo para secar las lágrimas.",
+    "Hasta las cámaras de seguridad de la colonia pusieron pausa para ver cómo te encerraban el rey."
+  ];
+
+  document.body.classList.remove('mate-shake');
+  void document.body.offsetWidth;
+  document.body.classList.add('mate-shake');
+  acordesVictoria();
+
+  // Onda expansiva 3D sobre el tablero
+  if(mateAnillo){scene.remove(mateAnillo);mateAnillo.geometry.dispose()}
+  const geo=new THREE.RingGeometry(0.4,0.85,40);
+  const mMat=new THREE.MeshBasicMaterial({color:esSolar?0xffc84a:0x5ee7ff,side:THREE.DoubleSide,transparent:true,opacity:0.95});
+  mateAnillo=new THREE.Mesh(geo,mMat);
+  mateAnillo.rotation.x=-Math.PI/2;
+  mateAnillo.position.y=0.35;
+  scene.add(mateAnillo);
+  const t0=performance.now();
+  const expandir=now=>{
+    const k=Math.min(1,(now-t0)/1200);
+    const s=1+k*9;
+    mateAnillo.scale.set(s,s,1);
+    mMat.opacity=0.95*(1-k);
+    dirty=true;
+    if(k<1)mateRaf=requestAnimationFrame(expandir);
+    else{scene.remove(mateAnillo);geo.dispose();mateAnillo=null}
+  };
+  mateRaf=requestAnimationFrame(expandir);
+
+  if(typeof cerrarPartidaActual==='function')cerrarPartidaActual('Mate: '+bandoTxt);
+
+  const frase=esSolar
+    ?loreVictoria[Math.floor(Math.random()*loreVictoria.length)]
+    :loreDerrota[Math.floor(Math.random()*loreDerrota.length)];
+
+  document.getElementById('mate-tag').textContent='Veredicto Orbital · '+bandoTxt;
+  document.getElementById('mate-title').textContent='¡JAQUE MATE!';
+  document.getElementById('mate-badge').textContent='Dominio total de '+bandoTxt.toLowerCase();
+  document.getElementById('mate-lore').textContent=frase;
+
+  const ov=document.getElementById('mate-overlay');
+  ov.classList.add('show','flash');
+  if(typeof hablarChorcha==='function'){
+    hablarChorcha('Jaque mate. Ganó '+bandoTxt.toLowerCase()+'. '+frase,'mejor');
+  }
+}
+document.getElementById('mate-cerrar').onclick=()=>document.getElementById('mate-overlay').classList.remove('show','flash');
+document.getElementById('mate-revancha').onclick=()=>{limpiarMateEpico();document.getElementById('r').click()};
+document.getElementById('mate-rep').onclick=()=>{limpiarMateEpico();const b=document.getElementById('rep-open');if(b)b.click()};
 </script>
-</body>
-</html>
