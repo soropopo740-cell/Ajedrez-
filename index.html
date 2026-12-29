@@ -51,6 +51,27 @@ select option{color:#000;background:#fff}
 #an{font-size:.73rem;line-height:1.45;color:#ffd9a0;text-align:left}
 #chiste{font-size:.66rem;line-height:1.4;color:#bceaff;font-family:system-ui,sans-serif;font-style:italic}
 #btn-voz{background:#ffffff14;border:1px solid #ffd9a066;color:#ffd9a0;border-radius:999px;padding:6px 10px;font:inherit;font-size:.6rem;cursor:pointer;white-space:nowrap}
+
+#replay-box{
+  width:min(94vw,560px);
+  box-sizing:border-box;
+  display:none;
+  flex-direction:column;
+  gap:8px;
+  padding:10px 12px;
+  border-radius:14px;
+  border:1px solid #5ee7ff88;
+  background:linear-gradient(135deg,#121738e6,#092434e6);
+  box-shadow:0 0 18px #5ee7ff22;
+}
+#replay-box.open{display:flex}
+.rep-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rep-title{font-size:.72rem;color:#5ee7ff}
+.rep-ctrls{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.rep-ctrls button,.rep-ctrls select{font:inherit;font-size:.66rem;color:#e8f4ff;background:#ffffff14;border:1px solid #5ee7ff66;border-radius:999px;padding:6px 10px;cursor:pointer}
+.rep-ctrls button.on{border-color:#ffd9a0;color:#ffd9a0;box-shadow:0 0 10px #ffd9a055}
+#rep-info{font-size:.68rem;color:#ffd9a0;line-height:1.4}
+#rep-summary{font-size:.66rem;color:#bceaff;font-family:system-ui,sans-serif;line-height:1.4}
 </style>
 </head>
 <body>
@@ -94,8 +115,24 @@ select option{color:#000;background:#fff}
   <button id="u">Deshacer</button>
   <button id="g">Girar tablero</button>
   <button id="r">Nueva partida</button>
+  <button id="rep-open">Repetición</button>
   <label>Coronar: <select id="p"><option value="q">Dama</option><option value="r">Torre</option><option value="b">Alfil</option><option value="n">Caballo</option></select></label>
 </nav>
+<div id="replay-box" aria-live="polite">
+  <div class="rep-row">
+    <span class="rep-title">Repetición &amp; Auditoría de la Chorcha</span>
+    <div class="rep-ctrls">
+      <select id="rep-list" title="Partidas guardadas"></select>
+      <button id="rep-prev" title="Jugada anterior">◀</button>
+      <button id="rep-play" title="Reproducir/Pausar">▶ Auto</button>
+      <button id="rep-next" title="Siguiente jugada">▶</button>
+      <button id="rep-auditar" title="La Chorcha califica toda la partida">🎤 Auditar</button>
+      <button id="rep-exit" title="Volver al juego en vivo">Salir</button>
+    </div>
+  </div>
+  <div id="rep-info">Sin partida cargada.</div>
+  <div id="rep-summary"></div>
+</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -105,43 +142,47 @@ let S,H,sel=null;
 const inside=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
 
 const CHISTES_LORE=[
-  "¡Cuidado! Esa jugada andaba más perdida que el colchón que el Oso Pardo le pidió prestado a Idalia.",
-  "Cheje y los Chejitos ya se hubieran trepado a ese tablero a tocar todas las piezas y bajarse los mangos.",
-  "Calmate un poco, que te estás poniendo como Nando: quitándote la camisa, gruñendo y tirándole golpes al aire.",
-  "Escondé ese rey porque ya viene Motor sacándose la faja después de salir de la cantina.",
+  "Esa jugada andaba más perdida que el colchón que el Oso Pardo le pidió prestado a Idalia y nunca devolvió.",
+  "Cheje y los Chejitos ya se hubieran trepado al techo a tocar todas las piezas y bajarse los mangos en turcao.",
+  "Calmate, que te estás poniendo como Nando: quitándote la camisa, gruñendo y tirándole vergazos al aire.",
+  "Escondé ese rey porque ya viene Motor sacándose la faja después de gastarse lo de inflar llantas en la cantina.",
   "Carla y Rosmery en la hamaca ya te tienen fichado esa movida; son las cámaras de seguridad de la colonia.",
-  "¡Ayy! Con esa defensa, hasta Quinta te tira unas monedas y te pica con el paraguas para burlarse.",
-  "Bache te vio esa jugada y hasta con la ropa rota te dijo que podías defender mejor.",
-  "Tun Tun está en la esquina tirando humor negro de cómo regalaste esa pieza.",
-  "De la nada apareció Idalia con la cubeta de mangos viendo semejante desastre en el tablero.",
-  "Burro ya dejó de lavar el bus y se quitó la camisa solo para reírse de ese enroque.",
-  "Rosmery, ¡andate a bañar! Digo… ¡concentrate en el tablero que te comen el alfil!"
+  "Con esa defensa, hasta Quinta te tira unas monedas y te pica con el paraguas para burlarse de tu pobreza.",
+  "Bache te vio esa jugada y hasta con la ropa rota y sucia te dijo que podías defender mejor.",
+  "Tun Tun está en la esquina tirando humor negro y chistes crudos de cómo regalaste esa pieza.",
+  "De la nada apareció Idalia con su cubeta de mangos viendo semejante desastre en el tablero.",
+  "Burro ya dejó de lavar el bus y se quitó la camisa enseñando el sobaco peludo y la panza solo por reírse.",
+  "¡Andate a bañar, Rosmery! Digo… concentrate en el tablero que te van a dejar en turcao.",
+  "Quinta dice que su sarna es condición de lujo y que su Tacoma es su hija metálica, pero le tiene miedo a Bache.",
+  "El Oso Pardo ya encendió la KMF 200 y anda listo para escupir gargajos si le tocan el flanco.",
+  "Cheje peleándose con los Chejitos por un mango maduro tiene más estrategia que ese desarrollo.",
+  "Ni chupando sobaco se salva esa estructura de peones, hermano."
 ];
 
 const REACCIONES={
   mejor:[
-    "¡Uf, jugada de crack! Ni Cheje jugando potra hace esa.",
-    "¡Eso fue calidad pura! Como la Tacoma recién lavada de Quinta."
+    "Jugada de crack, ni Cheje jugando potra en la calle hace esa.",
+    "Calidad pura, como la Tacoma recién lavada de Quinta."
   ],
   excelente:[
-    "Muy buena movida, firme como el Oso Pardo en la KMF 200.",
-    "Bien jugado, hasta los Chejitos te la copian."
+    "Bien tirada, firme como el Oso Pardo en la KMF 200.",
+    "Hasta los Chejitos te la copian sin pelear."
   ],
   buena:[
     "Pasa la prueba, decente y sin hacer tanto relajo.",
     "Sólida, pero no te confíes que Nando anda suelto."
   ],
   imprecision:[
-    "Mmm… floja. Como cuando Motor cobra por inflar llantas y se lo gasta todo.",
-    "Ahí te dormiste tantito, tipo Carla todo el día en la hamaca."
+    "Floja, como cuando Motor cobra por inflar llantas y se lo gasta todo en la cantina.",
+    "Ahí te dormiste como Carla y Rosmery todo el día en la hamaca."
   ],
   error:[
-    "¡Uy, qué error! Eso duele más que cuando Cheje le hace una broma a Carla.",
-    "Regalaste ventaja gratis, ya te vio toda la colonia."
+    "Tremendo error, eso duele más que cuando Cheje le hace una broma a Carla.",
+    "Regalaste ventaja gratis, ya te vieron las cámaras de seguridad de la colonia."
   ],
   grave:[
-    "¡En turcao! Tremenda metida de pata, ni Bache en su peor día.",
-    "¡Desastre total! Ya vienen los Chejitos a celebrar ese error."
+    "En turcao total, ni Bache en su peor día.",
+    "Desastre monumental, ya viene Motor sacándose la faja y Tun Tun riéndose."
   ]
 };
 
@@ -336,7 +377,7 @@ function tap(e){
   if(m){if(online)conn.send({fr:m.fr,fc:m.fc,r:m.r,c:m.c,p:document.getElementById('p').value});juega(m)}else{sel=S.b[r][c][0]===S.t?[r,c]:null;draw()}
 }
 
-/* Evaluación mejorada con posición de piezas */
+/* Evaluación posicional + táctica y calificadora con razón explicada */
 const VAL={p:100,n:320,b:330,r:500,q:900,k:0};
 function valor(st){
   let v=0;
@@ -345,13 +386,13 @@ function valor(st){
     const isW=q[0]==='w',rr=isW?r:7-r;
     const center=3.5-Math.max(Math.abs(r-3.5),Math.abs(c-3.5));
     let x=VAL[q[1]];
-    if(q[1]==='p'){x+=(6-rr)*6;if(c===3||c===4)x+=center*6}
-    else if(q[1]==='n'){x+=center*12;if(rr===7)x-=12}
-    else if(q[1]==='b'){x+=center*8;if(rr===7)x-=10}
-    else if(q[1]==='r'){if(rr===1)x+=18;if(c===3||c===4)x+=6}
+    if(q[1]==='p'){x+=(6-rr)*7;if(c===3||c===4)x+=center*8}
+    else if(q[1]==='n'){x+=center*14;if(rr===7)x-=16}
+    else if(q[1]==='b'){x+=center*10;if(rr===7)x-=12}
+    else if(q[1]==='r'){if(rr===1)x+=20;if(c===3||c===4)x+=8}
     else if(q[1]==='k'){
-      if(rr===7&&(c<=2||c>=6))x+=20;
-      else if(rr<6)x-=15;
+      if(rr===7&&(c<=2||c>=6))x+=24;
+      else if(rr<6)x-=22;
     }
     v+=q[0]===st.t?x:-x;
   }
@@ -386,7 +427,15 @@ function busca(st,d,a,b,q=0){
 let reloj;
 const panel=t=>document.getElementById('an').textContent=t;
 const casilla=(r,c)=>'abcdefgh'[c]+(8-r);
-const puntua=(st,d)=>hijos(st).map(h=>({m:h.m,v:-busca(h.st,d,-30000,30000)}));
+const NOM_PIEZA={p:'peón',n:'caballo',b:'alfil',r:'torre',q:'dama',k:'rey'};
+function puntua(st,d){
+  return hijos(st).map(h=>{
+    const raw=-busca(h.st,d,-30000,30000);
+    // Pequeña penalización por dejar pieza colgada en la casilla destino
+    const colgada=attacked(h.st.b,h.m.r,h.m.c,h.st.t)?VAL[h.st.b[h.m.r][h.m.c]?.[1]||'p']*0.35:0;
+    return {m:h.m,v:raw-colgada,raw};
+  });
+}
 let obrero=null,pend={},num=0,turno=0;
 try{
   const src='let S;const N='+JSON.stringify(N)+',R='+JSON.stringify(R)+',B='+JSON.stringify(B)+',VAL='+JSON.stringify(VAL)+';const inside='+inside+';'+[attacked,inCheck,pseudo,apply,valor,hijos,busca].join('\n')+';const puntua='+puntua+';onmessage=e=>postMessage({id:e.data.id,l:puntua(e.data.st,e.data.d)})';
@@ -399,6 +448,35 @@ const calc=(st,d)=>new Promise(ok=>{
   pend[++num]={ok,st,d};obrero.postMessage({id:num,st,d});
 });
 
+function explicarRazon(antes,m,pierde,mejor){
+  const pieza=antes.b[m.fr][m.fc];
+  const tipo=pieza?pieza[1]:'p';
+  const nom=NOM_PIEZA[tipo]||'pieza';
+  const cap=antes.b[m.r][m.c]||(m.f==='ep'?'bp':'');
+  const despues=apply(antes.b,m);
+  const daJaque=inCheck(despues,antes.t==='w'?'b':'w');
+  const rival=antes.t==='w'?'b':'w';
+  const quedaAtacada=attacked(despues,m.r,m.c,rival);
+  const razones=[];
+  if(daJaque)razones.push('mete jaque directo');
+  if(m.f==='ok'||m.f==='oq')razones.push('pone el rey a salvo con enroque');
+  if(cap){
+    const vCap=VAL[cap[1]]||0,vMio=VAL[tipo]||0;
+    if(quedaAtacada&&vMio>vCap)razones.push(`entrega ${nom} (${vMio}) por ${NOM_PIEZA[cap[1]]} (${vCap})`);
+    else razones.push(`gana ${NOM_PIEZA[cap[1]]}`);
+  }
+  if(!cap&&quedaAtacada&&tipo!=='p')razones.push(`deja el ${nom} colgado en ${casilla(m.r,m.c)}`);
+  if(tipo==='k'&&(m.fr===7||m.fr===0)&&Math.abs(m.c-m.fc)===1&&m.f!=='ok'&&m.f!=='oq')razones.push('pierde derecho a enrocar');
+  if(pierde>90&&mejor){
+    const mCap=antes.b[mejor.m.fr][mejor.m.fc];
+    const mObj=antes.b[mejor.m.r][mejor.m.c];
+    if(mObj)razones.push(`dejaste pasar captura de ${NOM_PIEZA[mObj[1]]} con ${casilla(mejor.m.fr,mejor.m.fc)}→${casilla(mejor.m.r,mejor.m.c)}`);
+    else razones.push(`había mejor desarrollo en ${casilla(mejor.m.fr,mejor.m.fc)}→${casilla(mejor.m.r,mejor.m.c)}`);
+  }
+  if(!razones.length)razones.push(pierde<=35?'mantiene presión y control del centro':'cede iniciativa sin compensación clara');
+  return razones.slice(0,2).join('; ');
+}
+
 async function analiza(antes,m){
   const t=turno,lista=(await calc(antes,2)).sort((a,b)=>b.v-a.v);
   if(t!==turno||!lista.length)return;
@@ -406,15 +484,23 @@ async function analiza(antes,m){
   const encontrada=lista.find(x=>x.m.fr===m.fr&&x.m.fc===m.fc&&x.m.r===m.r&&x.m.c===m.c);
   const mia=encontrada?encontrada.v:mejor.v;
   const pierde=Math.max(0,mejor.v-mia);
-  const [tit,n,cat]=pierde<=15?['⭐ La mejor',10,'mejor']:pierde<=45?['✅ Excelente',9,'excelente']:pierde<=100?['👍 Buena',7,'buena']:pierde<=190?['🤔 Imprecisión',5,'imprecision']:pierde<=360?['❌ Error',3,'error']:['💥 Error grave',1,'grave'];
+  // Escala calibrada para que 9-10 sea raro y los errores bajen de verdad
+  let tit,n,cat;
+  if(pierde<=12){tit='⭐ La mejor';n=10;cat='mejor'}
+  else if(pierde<=35){tit='✅ Excelente';n=9;cat='excelente'}
+  else if(pierde<=80){tit='👍 Buena';n=7;cat='buena'}
+  else if(pierde<=165){tit='🤔 Imprecisión';n=5;cat='imprecision'}
+  else if(pierde<=310){tit='❌ Error';n=3;cat='error'}
+  else{tit='💥 Error grave';n=1;cat='grave'}
   const peones=(pierde/100).toFixed(1);
+  const razon=explicarRazon(antes,m,pierde,mejor);
   barra(antes.t==='w'?mia:-mia);
-  const texto=`${antes.t==='w'?'Solar':'Obsidiana'} ${casilla(m.fr,m.fc)}→${casilla(m.r,m.c)}: ${tit} (${n}/10)`+(pierde>45?` [-${peones}]. Mejor era ${casilla(mejor.m.fr,mejor.m.fc)}→${casilla(mejor.m.r,mejor.m.c)}.`:'');
+  const texto=`${antes.t==='w'?'Solar':'Obsidiana'} ${casilla(m.fr,m.fc)}→${casilla(m.r,m.c)}: ${tit} (${n}/10) — ${razon}`+(pierde>35?` [-${peones}, mejor ${casilla(mejor.m.fr,mejor.m.fc)}→${casilla(mejor.m.r,mejor.m.c)}].`:'.');
   panel(texto);
 
   const frase=REACCIONES[cat][Math.floor(Math.random()*REACCIONES[cat].length)];
-  const tiraLore=(cat==='error'||cat==='grave'||Math.random()<0.45);
-  const dictado=`${tit.replace(/[^\w\sáéíóúÁÉÍÓÚñÑ]/g,'').trim()}. ${frase}`;
+  const tiraLore=(cat==='error'||cat==='grave'||cat==='imprecision'||Math.random()<0.65);
+  const dictado=`${n} de 10. ${frase} Porque ${razon}.`;
   decirChorcha(dictado,tiraLore);
 }
 const barra=v=>document.getElementById('v').style.width=50+50*Math.tanh(v/500)+'%';
@@ -590,6 +676,208 @@ $('on').onclick=()=>conecta();
 start();
 const invitado=new URLSearchParams(location.search).get('sala');
 if(invitado)conecta(invitado);
+
+/* === SISTEMA DE REPETICIÓN Y AUDITORÍA DE LA CHORCHA === */
+const STORAGE_KEY='chorcha_ajedrez_partidas_v1';
+let partidaActual={id:Date.now(),fecha:new Date().toLocaleString(),pasos:[],resultado:'En curso'};
+let repMode=false,repPartidas=[],repIdx=-1,repTimer=null,repSnapshotS=null,repSnapshotH=null,repSnapshotUlt=null;
+
+function cargarPartidas(){
+  try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}catch(e){return[]}
+}
+function guardarPartidas(arr){
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(arr.slice(0,20)))}catch(e){}
+}
+function registrarPasoRep(antes,m,come,jaque){
+  if(repMode)return;
+  const despues=JSON.parse(JSON.stringify(S));
+  partidaActual.pasos.push({
+    antes,despues,m,come,jaque,
+    nota:null,tit:null,razon:null,mejorTxt:null,cat:null
+  });
+  persistirPartidaActual();
+}
+function persistirPartidaActual(){
+  if(!partidaActual.pasos.length)return;
+  const all=cargarPartidas();
+  const ix=all.findIndex(x=>x.id===partidaActual.id);
+  if(ix>=0)all[ix]=partidaActual;
+  else all.unshift(partidaActual);
+  guardarPartidas(all);
+}
+function cerrarPartidaActual(res){
+  if(!partidaActual.pasos.length)return;
+  partidaActual.resultado=res;
+  persistirPartidaActual();
+}
+
+// Enganchar registro en move/juega sin romper la lógica existente
+const _moveOrig=move;
+move=function(m){
+  const antes=JSON.parse(JSON.stringify(S));
+  const come=!!(S.b[m.r][m.c]||m.f==='ep');
+  _moveOrig(m);
+  const jaque=inCheck(S.b,S.t);
+  registrarPasoRep(antes,m,come,jaque);
+};
+const _startOrig=start;
+start=function(){
+  if(partidaActual&&partidaActual.pasos.length&&partidaActual.resultado==='En curso'){
+    cerrarPartidaActual('Reiniciada');
+  }
+  partidaActual={id:Date.now(),fecha:new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),pasos:[],resultado:'En curso'};
+  _startOrig();
+};
+
+// Guardar calificación en el último paso registrado para la repetición
+const _analizaOrig=analiza;
+analiza=async function(antes,m){
+  const t=turno,lista=(await calc(antes,2)).sort((a,b)=>b.v-a.v);
+  if(t!==turno||!lista.length)return;
+  const mejor=lista[0];
+  const encontrada=lista.find(x=>x.m.fr===m.fr&&x.m.fc===m.fc&&x.m.r===m.r&&x.m.c===m.c);
+  const mia=encontrada?encontrada.v:mejor.v;
+  const pierde=Math.max(0,mejor.v-mia);
+  let tit,n,cat;
+  if(pierde<=12){tit='La mejor';n=10;cat='mejor'}
+  else if(pierde<=35){tit='Excelente';n=9;cat='excelente'}
+  else if(pierde<=80){tit='Buena';n=7;cat='buena'}
+  else if(pierde<=165){tit='Imprecisión';n=5;cat='imprecision'}
+  else if(pierde<=310){tit='Error';n=3;cat='error'}
+  else{tit='Error grave';n=1;cat='grave'}
+  const razon=explicarRazon(antes,m,pierde,mejor);
+  const paso=partidaActual.pasos.find(p=>p.m.fr===m.fr&&p.m.fc===m.fc&&p.m.r===m.r&&p.m.c===m.c&&p.nota===null);
+  if(paso){
+    paso.nota=n;paso.tit=tit;paso.razon=razon;paso.cat=cat;
+    paso.mejorTxt=pierde>35?`${casilla(mejor.m.fr,mejor.m.fc)}→${casilla(mejor.m.r,mejor.m.c)}`:null;
+    persistirPartidaActual();
+  }
+  await _analizaOrig(antes,m);
+};
+
+function detenerAutoRep(){
+  clearInterval(repTimer);repTimer=null;
+  const pb=$('rep-play');if(pb){pb.textContent='▶ Auto';pb.classList.remove('on')}
+}
+function poblarSelectorRep(){
+  const selEl=$('rep-list');
+  repPartidas=cargarPartidas();
+  if(partidaActual.pasos.length&&!repPartidas.some(p=>p.id===partidaActual.id)){
+    repPartidas=[partidaActual,...repPartidas];
+  }
+  selEl.innerHTML='';
+  if(!repPartidas.length){
+    const op=document.createElement('option');op.textContent='Sin partidas aún';selEl.append(op);
+    return;
+  }
+  repPartidas.forEach((p,i)=>{
+    const op=document.createElement('option');
+    op.value=i;
+    op.textContent=`#${i+1} (${p.fecha}) · ${p.pasos.length} jug.`;
+    selEl.append(op);
+  });
+  selEl.value=0;
+}
+function calcularResumenPartida(p){
+  if(!p||!p.pasos.length)return 'No hay jugadas registradas.';
+  const cal=p.pasos.filter(x=>x.nota!==null);
+  if(!cal.length)return `Jugadas: ${p.pasos.length}. Toca "🎤 Auditar" para que la Chorcha califique toda la partida.`;
+  const prom=(cal.reduce((a,b)=>a+b.nota,0)/cal.length).toFixed(1);
+  const graves=cal.filter(x=>x.nota<=3).length;
+  const cracks=cal.filter(x=>x.nota>=9).length;
+  const peor=[...cal].sort((a,b)=>a.nota-b.nota)[0];
+  return `Promedio Chorcha: ${prom}/10 · Cracks (9-10): ${cracks} · Errores/Graves: ${graves} · Peor jugada: ${casilla(peor.m.fr,peor.m.fc)}→${casilla(peor.m.r,peor.m.c)} (${peor.nota}/10)`;
+}
+async function calificarPasoRep(p,idx,hablar=true){
+  const step=p.pasos[idx];
+  if(!step)return;
+  if(step.nota===null){
+    const lista=(await calc(step.antes,2)).sort((a,b)=>b.v-a.v);
+    const mejor=lista[0];
+    const encontrada=lista.find(x=>x.m.fr===step.m.fr&&x.m.fc===step.m.fc&&x.m.r===step.m.r&&x.m.c===step.m.c);
+    const mia=encontrada?encontrada.v:mejor.v;
+    const pierde=Math.max(0,mejor.v-mia);
+    let tit,n,cat;
+    if(pierde<=12){tit='La mejor';n=10;cat='mejor'}
+    else if(pierde<=35){tit='Excelente';n=9;cat='excelente'}
+    else if(pierde<=80){tit='Buena';n=7;cat='buena'}
+    else if(pierde<=165){tit='Imprecisión';n=5;cat='imprecision'}
+    else if(pierde<=310){tit='Error';n=3;cat='error'}
+    else{tit='Error grave';n=1;cat='grave'}
+    step.nota=n;step.tit=tit;step.cat=cat;
+    step.razon=explicarRazon(step.antes,step.m,pierde,mejor);
+    step.mejorTxt=pierde>35?`${casilla(mejor.m.fr,mejor.m.fc)}→${casilla(mejor.m.r,mejor.m.c)}`:null;
+    persistirPartidaActual();
+  }
+  const bando=step.antes.t==='w'?'Solar':'Obsidiana';
+  const txt=`Jugada ${idx+1}/${p.pasos.length} (${bando} ${casilla(step.m.fr,step.m.fc)}→${casilla(step.m.r,step.m.c)}): ${step.tit} (${step.nota}/10) — ${step.razon}`+(step.mejorTxt?` [Mejor: ${step.mejorTxt}]`:'');
+  $('rep-info').textContent=txt;
+  panel(txt);
+  if(hablar){
+    const frase=(REACCIONES[step.cat]||REACCIONES.buena)[0];
+    decirChorcha(`Jugada ${idx+1}, ${step.nota} de 10. ${frase} Porque ${step.razon}.`,step.nota<=5);
+  }
+}
+function mostrarPasoRep(idx,hablar=true){
+  const p=repPartidas[+$('rep-list').value||0];
+  if(!p||!p.pasos.length)return;
+  repIdx=Math.max(0,Math.min(p.pasos.length-1,idx));
+  const step=p.pasos[repIdx];
+  S=JSON.parse(JSON.stringify(step.despues));
+  ult=step.m;sel=null;draw();anima(step.m);
+  $('rep-summary').textContent=calcularResumenPartida(p);
+  calificarPasoRep(p,repIdx,hablar);
+}
+$('rep-open').onclick=()=>{
+  clearTimeout(reloj);turno++;detenerAutoRep();
+  if(!repMode){
+    repSnapshotS=JSON.parse(JSON.stringify(S));
+    repSnapshotH=[...H];
+    repSnapshotUlt=ult;
+  }
+  repMode=true;
+  $('replay-box').classList.add('open');
+  poblarSelectorRep();
+  const p=repPartidas[0];
+  if(p&&p.pasos.length){
+    $('rep-summary').textContent=calcularResumenPartida(p);
+    mostrarPasoRep(0,true);
+  }else{
+    $('rep-info').textContent='Juega al menos una movida para grabar repeticiones.';
+  }
+};
+$('rep-list').onchange=()=>mostrarPasoRep(0,true);
+$('rep-prev').onclick=()=>{detenerAutoRep();mostrarPasoRep(repIdx-1,true)};
+$('rep-next').onclick=()=>{detenerAutoRep();mostrarPasoRep(repIdx+1,true)};
+$('rep-play').onclick=()=>{
+  const p=repPartidas[+$('rep-list').value||0];
+  if(!p||!p.pasos.length)return;
+  if(repTimer){detenerAutoRep();return}
+  const pb=$('rep-play');pb.textContent='❚❚ Pausa';pb.classList.add('on');
+  repTimer=setInterval(()=>{
+    if(repIdx+1>=p.pasos.length){detenerAutoRep();return}
+    mostrarPasoRep(repIdx+1,true);
+  },2600);
+};
+$('rep-auditar').onclick=async()=>{
+  const p=repPartidas[+$('rep-list').value||0];
+  if(!p||!p.pasos.length)return;
+  detenerAutoRep();
+  $('rep-info').textContent='La Chorcha está auditando toda la partida…';
+  for(let i=0;i<p.pasos.length;i++){
+    await calificarPasoRep(p,i,false);
+  }
+  $('rep-summary').textContent=calcularResumenPartida(p);
+  mostrarPasoRep(p.pasos.length-1,true);
+};
+$('rep-exit').onclick=()=>{
+  detenerAutoRep();
+  repMode=false;
+  $('replay-box').classList.remove('open');
+  if(repSnapshotS){
+    S=repSnapshotS;H=repSnapshotH||[];ult=repSnapshotUlt||null;sel=null;draw();
+  }
+};
 </script>
 </body>
 </html>
