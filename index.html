@@ -382,7 +382,18 @@ function conecta(codigo){
     $('sala').append(document.createElement('br'),b);
   });
   peer.on('connection',c=>{if(conn&&conn.open)return c.close();enlaza(c)});
-  peer.on('error',e=>aviso('No se pudo conectar ('+e.type+'). Recarga y prueba con otra red o crea otra sala.'));
+  let intentos=0;
+  const revive=()=>{if(peer.disconnected&&!peer.destroyed)peer.reconnect()};
+  peer.on('disconnected',()=>setTimeout(revive,1500));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)revive()});
+  peer.on('error',e=>{
+    if(codigo&&e.type==='peer-unavailable'&&intentos<20){
+      aviso('Buscando la sala… pide a tu amigo que tenga abierto el juego ('+(++intentos)+'/20)');
+      return setTimeout(()=>enlaza(peer.connect('chorcha-ajedrez-'+id,{reliable:true})),3000);
+    }
+    if(e.type==='network'&&!codigo)return;
+    aviso('No se pudo conectar ('+e.type+'). Recarga y crea otra sala.');
+  });
 }
 $('on').onclick=()=>conecta();
 start();
