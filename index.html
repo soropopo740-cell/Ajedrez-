@@ -1114,3 +1114,17 @@ document.getElementById('mate-cerrar').onclick=()=>document.getElementById('mate
 document.getElementById('mate-revancha').onclick=()=>{limpiarMateEpico();document.getElementById('r').click()};
 document.getElementById('mate-rep').onclick=()=>{limpiarMateEpico();const b=document.getElementById('rep-open');if(b)b.click()};
 </script>
+
+<div id="mate-overlay" role="dialog" aria-modal="true" aria-live="assertive">
+  <div class="mate-card">
+    <div class="mate-tag" id="mate-tag">Veredicto Orbital</div>
+    <h2 class="mate-title" id="mate-title">¡JAQUE MATE!</h2>
+    <div class="mate-badge" id="mate-badge">Dominio total</div>
+    <p class="mate-lore" id="mate-lore"></p>
+    <div class="mate-actions">
+      <button class="prim" id="mate-revancha">Revancha</button>
+      <button id="mate-rep">Ver repetición</button>
+      <button id="mate-cerrar">Ver tablero</button>
+    </div>
+  </div>
+</div>
